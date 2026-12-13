@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Golden0Voyager/auto-nutrition",
+  "title": "Auto Nutrition MCP",
+  "description": "MyFitnessPal nutrition MCP server: meal tracking, body metrics, and USDA lookup for athletes.",
+  "version": "1.3.0",
+  "repository": {
+    "url": "https://github.com/Golden0Voyager/auto-nutrition",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "auto-nutrition-mcp",
+      "version": "1.3.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
