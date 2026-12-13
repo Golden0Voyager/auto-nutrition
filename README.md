@@ -1,4 +1,6 @@
 # 🍎 Auto_Nutrition MCP Server
+
+<!-- mcp-name: io.github.Golden0Voyager/auto-nutrition -->
 > **AI-Powered Nutrition & Performance Hub for High-Performance Athletes.**
 
 `Auto_Nutrition` 是一套基于 **Model Context Protocol (MCP)** 的智能营养分析与运动中枢。它不仅是 MyFitnessPal 的“语音助手”，更是您的“专业营养记录官”。通过大语言模型的高效理解力，它让记录从繁琐的“搜、点、输、存”缩短为一句话、一张图、甚至一个念头。
