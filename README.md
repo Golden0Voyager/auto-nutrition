@@ -158,6 +158,16 @@ Windows：`%APPDATA%\Claude\claude_desktop_config.json`
    该文件不进仓库；不构建也能正常使用，只是 Level 2 的 USDA 精准检索会被跳过，
    营养值回退到本地配置 / AI 估算。
 
+## 🔗 Glama 评分与在线测试
+
+[![Golden0Voyager/auto-nutrition MCP server](https://glama.ai/mcp/servers/Golden0Voyager/auto-nutrition/badges/score.svg)](https://glama.ai/mcp/servers/Golden0Voyager/auto-nutrition)
+
+在 Glama 列表页可以：
+
+- 浏览本服务器提供的工具与质量评分；
+- 通过 [MCP Inspector](https://glama.ai/mcp/inspector) 在线测试工具调用（需要你自己的 MyFitnessPal 会话与本地配置，本项目不内置任何凭据）。
+
+
 ---
 
 *免责声明：本项目纯属个人自用折腾与自动化探索，与 MyFitnessPal 官方无任何关联。请合理使用 API 频次，避免触发官方风控系统。*
