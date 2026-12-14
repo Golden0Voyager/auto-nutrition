@@ -1510,7 +1510,7 @@ class MFPAdapter:
                         ratio = float(item.get("serving_ratio", 1.0))
                         item["calories"] = round(top["calories_per_100g"] * ratio, 1)
                         item["macros"] = {k: round(v * ratio, 1) for k, v in top["macros_per_100g"].items()}
-                        usda_match = {"name": top["name"], "state": top.get("state", "unknown")}
+                        usda_match = {"name": top["name"], "state": top.get("state") or "unknown"}
                         logger.info("Level 2 | USDA 匹配成功: {} ({} kcal)", top["name"], item["calories"])
                 except Exception as e:
                     logger.warning("Level 2 | USDA 搜索异常: {}", e)
@@ -2833,6 +2833,14 @@ def record_nutrition(date: str, meal_type: str, items: list[Any]) -> str:
     MFP 里保存的自定义套餐会被自动识别：如果某条输入就是套餐名（或包含套餐名），
     该条会改走 record_meal 按套餐自带数值写入，而不是当普通食物查配置/USDA。
     带真实规格的输入（如 "250ml 牛奶"）不参与识别——那是在称重，不是引用套餐。
+
+    ## Return payload
+    The JSON reply contains per-item `results` with `name`, `calories`,
+    `unmatched` and `status`. When the value came from USDA, the entry also
+    carries `usda_match: {"name": <USDA entry>, "state": "raw|cooked|processed|unknown"}`.
+    raw/cooked matches add a warning: mixing raw and cooked weights skews
+    calories by roughly 30%, so check the basis before trusting the number.
+    返回的 results 逐条列出写入结果；USDA 命中时附 usda_match 与生熟状态。
 
     Args:
         date (str): Date in YYYY-MM-DD format. | 日期 (YYYY-MM-DD)。
