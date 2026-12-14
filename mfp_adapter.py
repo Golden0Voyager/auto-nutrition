@@ -4111,6 +4111,10 @@ def lookup_food_nutrition(query: str) -> str:
     Common conversions before determining actual_grams:
       1 oz = 28.35g | 1 cup ≈ 240g (liquid) | 1 tbsp ≈ 15g | 1 tsp ≈ 5g
 
+    返回值包含 ``matched_query``（实际 FTS 检索词）与每条结果的 ``state``
+    （raw/cooked/processed/unknown）及 ``state_terms``；生熟口径不同时数值差异很大，
+    按生重或熟重使用时请先核对。
+
     Args:
         query (str): Food name in English ONLY (e.g., "chicken breast", "brown rice").
                      NEVER pass Chinese or other non-English characters here.
@@ -4118,10 +4122,10 @@ def lookup_food_nutrition(query: str) -> str:
     """
     try:
         mfp = get_adapter()
-        results = mfp.usda.search(query, page_size=3)
-        if not results:
+        meta = mfp.usda.search_with_meta(query, page_size=3)
+        if not meta["results"]:
             return f"未找到 '{query}' 的 USDA 数据。请尝试更通用的英文名称。"
-        return f"USDA 查询结果 (每 100g): {json.dumps(results, indent=2, ensure_ascii=False)}"
+        return f"USDA 查询结果 (每 100g): {json.dumps(meta, indent=2, ensure_ascii=False)}"
     except Exception as exc:
         return f"USDA 查询失败: {exc}"
 
