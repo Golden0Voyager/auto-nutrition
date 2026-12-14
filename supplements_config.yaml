@@ -404,6 +404,15 @@ common_foods:
     micros: { fiber: 1.5, sodium: 250, iron: 5 }
     aliases: ["Bread", "法棍", "法式面包"]
 
+  # 欧包：中文名不进 CN_EN 词表，USDA 无法检索（会 0 kcal 落库），必须走配置层。
+  # 按市售硬欧/乡村面包 1 块约 100g 估算：250 kcal，4/4/9 自洽 (8*4+48*4+2*9=242)。
+  euro_bread_1pc:
+    name: "Euro Bread (欧包 1块约100g)"
+    calories: 250
+    macros: { protein: 8.0, carbs: 48.0, fat: 2.0 }
+    micros: { fiber: 3.0, sodium: 480, iron: 2.5 }
+    aliases: ["欧包", "欧式面包", "硬欧包", "乡村面包", "euro bread"]
+
   sam_club_mochi:
     name: "Sam's Club Mochi (山姆麻薯面包 1个约25g)"
     calories: 85
