@@ -231,6 +231,23 @@ class USDALocalResolver:
         IMPORTANT: query MUST be in English for FTS5 to work. Chinese names are
         rewritten through ``CN_EN_FOOD_LEXICON`` before searching.
         """
+        return self.search_with_meta(query, page_size)["results"]
+
+    def search_with_meta(self, query: str, page_size: int = 3) -> dict[str, Any]:
+        """Full-text search plus the query metadata actually used.
+
+        返回 ``{"query", "translated_query", "matched_query", "fallback", "results"}``：
+        - translated_query: 中文词表改写结果，未改写为 None
+        - matched_query: 实际送进 FTS5 的表达式
+        - fallback: AND 零命中后改用 OR 时为 "OR"
+        """
+        meta: dict[str, Any] = {
+            "query": query,
+            "translated_query": None,
+            "matched_query": None,
+            "fallback": None,
+            "results": [],
+        }
         # Language guard：FTS5 只索引英文描述，中文查询先按词表改写成英文
         if any(ord(c) > 127 for c in query):
             translated, hit = _translate_food_query(query)
@@ -240,17 +257,18 @@ class USDALocalResolver:
                     "FTS5 无法检索 —— 请改用英文食物名（如 'Oats' / 'Chicken breast'）。",
                     query,
                 )
-                return []
+                return meta
             logger.warning(
                 "[USDA Language Guard] 中文查询 '{}' 已按词表改写为 '{}'，"
                 "结果可能不如直接写英文名精确。",
                 query, translated.strip(),
             )
+            meta["translated_query"] = translated.strip()
             query = translated
 
         if not self.DB_PATH.exists():
             logger.warning("Local USDA database not found, skipping Level 2.")
-            return []
+            return meta
 
         try:
             conn = sqlite3.connect(self.DB_PATH)
@@ -265,7 +283,7 @@ class USDALocalResolver:
             if not english_words:
                 logger.warning("[USDA] 清洗后无有效英文关键词: '{}'", query)
                 conn.close()
-                return []
+                return meta
             token_groups = []
             for word in english_words:
                 group = {word}
@@ -278,6 +296,7 @@ class USDALocalResolver:
                 f"({' OR '.join(sorted(group))})" if len(group) > 1 else list(group)[0]
                 for group in token_groups
             ])
+            meta["matched_query"] = processed_query
 
             # Auto-detect schema: normalized (new) vs flat (legacy)
             has_normalized = cursor.execute(
@@ -300,12 +319,15 @@ class USDALocalResolver:
                     results = self._search_normalized(cursor, or_query, page_size, english_words)
                 else:
                     results = self._search_legacy(cursor, or_query, page_size, english_words)
+                meta["matched_query"] = or_query
+                meta["fallback"] = "OR"
 
             conn.close()
-            return results
+            meta["results"] = results
+            return meta
         except Exception as e:
             logger.error("USDA search failed: {}", e)
-            return []
+            return meta
 
     def _food_relevance_score(self, description: str, query_words: list[str]) -> float:
         """自定义食物描述质量评分，优先基础食材，惩罚噪声条目。"""
@@ -414,8 +436,12 @@ class USDALocalResolver:
                     amount = round(amount, 2)
                 macros[field_name] = amount
 
+            state, state_terms = _parse_food_state(food["description"])
             results.append({
+                "fdc_id": fdc_id,
                 "name": food["description"],
+                "state": state,
+                "state_terms": state_terms,
                 "calories_per_100g": calories,
                 "macros_per_100g": macros,
             })
@@ -445,8 +471,12 @@ class USDALocalResolver:
         )
         results = []
         for row in cursor.fetchall():
+            state, state_terms = _parse_food_state(row["description"])
             results.append({
+                "fdc_id": row["fdc_id"],
                 "name": row["description"],
+                "state": state,
+                "state_terms": state_terms,
                 "calories_per_100g": row["energy"],
                 "macros_per_100g": {
                     "protein": row["protein"],
