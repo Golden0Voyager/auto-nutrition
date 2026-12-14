@@ -442,17 +442,36 @@ class TestRecordMeasurement:
 
 class TestLookupFoodNutrition:
     def test_success(self, mock_get_adapter):
-        mock_get_adapter.usda.search.return_value = [
-            {"name": "Apple, raw", "calories_per_100g": 52, "macros_per_100g": {"protein": 0.3}}
-        ]
+        mock_get_adapter.usda.search_with_meta.return_value = {
+            "query": "Apple",
+            "translated_query": None,
+            "matched_query": "(apple OR apples)",
+            "fallback": None,
+            "results": [{
+                "fdc_id": 1001,
+                "name": "Apple, raw",
+                "state": "raw",
+                "state_terms": ["raw"],
+                "calories_per_100g": 52,
+                "macros_per_100g": {"protein": 0.3},
+            }],
+        }
 
         with patch("mfp_adapter.get_adapter", return_value=mock_get_adapter):
             from mfp_adapter import lookup_food_nutrition
             result = lookup_food_nutrition("Apple")
             assert "USDA 查询结果" in result
+            assert "matched_query" in result
+            assert '"state": "raw"' in result
 
     def test_no_results(self, mock_get_adapter):
-        mock_get_adapter.usda.search.return_value = []
+        mock_get_adapter.usda.search_with_meta.return_value = {
+            "query": "xyznonexistent",
+            "translated_query": None,
+            "matched_query": None,
+            "fallback": None,
+            "results": [],
+        }
 
         with patch("mfp_adapter.get_adapter", return_value=mock_get_adapter):
             from mfp_adapter import lookup_food_nutrition
@@ -460,7 +479,7 @@ class TestLookupFoodNutrition:
             assert "未找到" in result
 
     def test_exception(self, mock_get_adapter):
-        mock_get_adapter.usda.search.side_effect = Exception("db error")
+        mock_get_adapter.usda.search_with_meta.side_effect = Exception("db error")
 
         with patch("mfp_adapter.get_adapter", return_value=mock_get_adapter):
             from mfp_adapter import lookup_food_nutrition
