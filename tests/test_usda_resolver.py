@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
-from mfp_adapter import CN_EN_FOOD_LEXICON, USDALocalResolver, _translate_food_query
+from mfp_adapter import CN_EN_FOOD_LEXICON, USDALocalResolver, _parse_food_state, _translate_food_query
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -343,3 +343,22 @@ class TestChineseFoodLexicon:
                      "苹果", "香蕉", "牛油果", "豆腐", "酸奶", "西兰花", "菠菜"]
         missing = [cn for cn in must_have if cn not in CN_EN_FOOD_LEXICON]
         assert not missing, f"词表缺少常见食材: {missing}"
+
+
+class TestParseFoodState:
+    @pytest.mark.parametrize(
+        ("description", "expected_state", "expected_terms"),
+        [
+            ("Chicken, broilers or fryers, breast, meat only, cooked, roasted", "cooked", ["cooked", "roasted"]),
+            ("Apple, raw, with skin", "raw", ["raw"]),
+            ("Egg, whole, raw, fresh", "raw", ["raw", "fresh"]),
+            ("Chicken, breast, frozen, cooked", "cooked", ["frozen", "cooked"]),
+            ("Spinach, canned", "processed", ["canned"]),
+            ("Oil, olive, salad or cooking", "unknown", []),
+            ("Strawberries, raw", "raw", ["raw"]),
+        ],
+    )
+    def test_state_and_terms(self, description, expected_state, expected_terms):
+        state, terms = _parse_food_state(description)
+        assert state == expected_state
+        assert terms == expected_terms
