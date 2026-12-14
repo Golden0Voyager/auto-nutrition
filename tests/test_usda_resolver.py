@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
-from mfp_adapter import CN_EN_FOOD_LEXICON, USDALocalResolver, _translate_food_query
+from mfp_adapter import CN_EN_FOOD_LEXICON, USDALocalResolver, _parse_food_state, _translate_food_query
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -343,3 +343,61 @@ class TestChineseFoodLexicon:
                      "苹果", "香蕉", "牛油果", "豆腐", "酸奶", "西兰花", "菠菜"]
         missing = [cn for cn in must_have if cn not in CN_EN_FOOD_LEXICON]
         assert not missing, f"词表缺少常见食材: {missing}"
+
+
+class TestParseFoodState:
+    @pytest.mark.parametrize(
+        ("description", "expected_state", "expected_terms"),
+        [
+            ("Chicken, broilers or fryers, breast, meat only, cooked, roasted", "cooked", ["cooked", "roasted"]),
+            ("Apple, raw, with skin", "raw", ["raw"]),
+            ("Egg, whole, raw, fresh", "raw", ["raw", "fresh"]),
+            ("Chicken, breast, frozen, cooked", "cooked", ["frozen", "cooked"]),
+            ("Spinach, canned", "processed", ["canned"]),
+            ("Oil, olive, salad or cooking", "unknown", []),
+            ("Strawberries, raw", "raw", ["raw"]),
+        ],
+    )
+    def test_state_and_terms(self, description, expected_state, expected_terms):
+        state, terms = _parse_food_state(description)
+        assert state == expected_state
+        assert terms == expected_terms
+
+
+class TestSearchMeta:
+    def test_english_query_meta(self, resolver):
+        meta = resolver.search_with_meta("Chicken breast", page_size=3)
+        assert meta["query"] == "Chicken breast"
+        assert meta["translated_query"] is None
+        assert meta["matched_query"] == "(Chicken OR Chickens) AND (breast OR breasts)"
+        assert meta["fallback"] is None
+        assert meta["results"]
+
+    def test_chinese_query_translation_meta(self, resolver):
+        meta = resolver.search_with_meta("鸡胸肉", page_size=3)
+        assert meta["translated_query"] == "Chicken breast"
+        assert meta["matched_query"] == "(Chicken OR Chickens) AND (breast OR breasts)"
+        assert any("Chicken" in r["name"] for r in meta["results"])
+
+    def test_or_fallback_recorded(self, resolver):
+        meta = resolver.search_with_meta("Apple zzz", page_size=3)
+        assert meta["fallback"] == "OR"
+        assert " OR " in meta["matched_query"]
+        assert meta["results"]
+
+    def test_unknown_chinese_returns_empty_meta(self, resolver):
+        meta = resolver.search_with_meta("不存在的中文食物", page_size=3)
+        assert meta["translated_query"] is None
+        assert meta["matched_query"] is None
+        assert meta["results"] == []
+
+    def test_results_carry_state_and_fdc_id(self, resolver):
+        results = resolver.search("Apple", page_size=1)
+        assert results[0]["fdc_id"] == 1001
+        assert results[0]["state"] == "raw"
+        assert results[0]["state_terms"] == ["raw"]
+
+    def test_legacy_schema_results_carry_state(self, legacy_resolver):
+        results = legacy_resolver.search("Apple", page_size=1)
+        assert results[0]["fdc_id"] == 2001
+        assert results[0]["state"] == "raw"

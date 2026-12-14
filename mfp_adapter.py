@@ -145,6 +145,43 @@ def _translate_food_query(query: str) -> tuple[str, bool]:
     return translated, hit
 
 
+# USDA 描述里的生熟/加工状态词。独立词匹配，避免 "raw" 命中 "strawberries"。
+_STATE_TERMS: dict[str, tuple[str, ...]] = {
+    "cooked": (
+        "cooked", "roasted", "boiled", "steamed", "grilled", "broiled", "baked",
+        "fried", "braised", "stewed", "simmered", "sauteed", "sautéed",
+    ),
+    "raw": ("raw", "uncooked", "fresh"),
+    "processed": (
+        "canned", "frozen", "dried", "dehydrated", "powder", "flour",
+        "pasteurized", "smoked", "cured", "pickled",
+    ),
+}
+
+
+def _parse_food_state(description: str) -> tuple[str, list[str]]:
+    """从 USDA 食物描述中解析生熟状态。
+
+    返回 ``(state, terms)``：state 为 raw/cooked/processed/unknown；
+    terms 为描述里实际命中的词（按出现顺序），用于向用户展示判定依据。
+    优先级 cooked > raw > processed，避免 ``frozen, cooked`` 被判成 processed。
+    """
+    desc_lower = description.lower()
+    matches: list[tuple[int, str, str]] = []
+    for state, terms in _STATE_TERMS.items():
+        for term in terms:
+            m = re.search(rf"(?<![a-z]){re.escape(term)}(?![a-z])", desc_lower)
+            if m:
+                matches.append((m.start(), state, term))
+    matches.sort()
+    hit_terms = [term for _, _, term in matches]
+    hit_states = {state for _, state, _ in matches}
+    for state in ("cooked", "raw", "processed"):
+        if state in hit_states:
+            return state, hit_terms
+    return "unknown", hit_terms
+
+
 class USDALocalResolver:
     """Local USDA database query engine with full nutrient support.
 
@@ -194,6 +231,23 @@ class USDALocalResolver:
         IMPORTANT: query MUST be in English for FTS5 to work. Chinese names are
         rewritten through ``CN_EN_FOOD_LEXICON`` before searching.
         """
+        return self.search_with_meta(query, page_size)["results"]
+
+    def search_with_meta(self, query: str, page_size: int = 3) -> dict[str, Any]:
+        """Full-text search plus the query metadata actually used.
+
+        返回 ``{"query", "translated_query", "matched_query", "fallback", "results"}``：
+        - translated_query: 中文词表改写结果，未改写为 None
+        - matched_query: 实际送进 FTS5 的表达式
+        - fallback: AND 零命中后改用 OR 时为 "OR"
+        """
+        meta: dict[str, Any] = {
+            "query": query,
+            "translated_query": None,
+            "matched_query": None,
+            "fallback": None,
+            "results": [],
+        }
         # Language guard：FTS5 只索引英文描述，中文查询先按词表改写成英文
         if any(ord(c) > 127 for c in query):
             translated, hit = _translate_food_query(query)
@@ -203,17 +257,18 @@ class USDALocalResolver:
                     "FTS5 无法检索 —— 请改用英文食物名（如 'Oats' / 'Chicken breast'）。",
                     query,
                 )
-                return []
+                return meta
             logger.warning(
                 "[USDA Language Guard] 中文查询 '{}' 已按词表改写为 '{}'，"
                 "结果可能不如直接写英文名精确。",
                 query, translated.strip(),
             )
+            meta["translated_query"] = translated.strip()
             query = translated
 
         if not self.DB_PATH.exists():
             logger.warning("Local USDA database not found, skipping Level 2.")
-            return []
+            return meta
 
         try:
             conn = sqlite3.connect(self.DB_PATH)
@@ -228,7 +283,7 @@ class USDALocalResolver:
             if not english_words:
                 logger.warning("[USDA] 清洗后无有效英文关键词: '{}'", query)
                 conn.close()
-                return []
+                return meta
             token_groups = []
             for word in english_words:
                 group = {word}
@@ -241,6 +296,7 @@ class USDALocalResolver:
                 f"({' OR '.join(sorted(group))})" if len(group) > 1 else list(group)[0]
                 for group in token_groups
             ])
+            meta["matched_query"] = processed_query
 
             # Auto-detect schema: normalized (new) vs flat (legacy)
             has_normalized = cursor.execute(
@@ -263,12 +319,15 @@ class USDALocalResolver:
                     results = self._search_normalized(cursor, or_query, page_size, english_words)
                 else:
                     results = self._search_legacy(cursor, or_query, page_size, english_words)
+                meta["matched_query"] = or_query
+                meta["fallback"] = "OR"
 
             conn.close()
-            return results
+            meta["results"] = results
+            return meta
         except Exception as e:
             logger.error("USDA search failed: {}", e)
-            return []
+            return meta
 
     def _food_relevance_score(self, description: str, query_words: list[str]) -> float:
         """自定义食物描述质量评分，优先基础食材，惩罚噪声条目。"""
@@ -377,8 +436,12 @@ class USDALocalResolver:
                     amount = round(amount, 2)
                 macros[field_name] = amount
 
+            state, state_terms = _parse_food_state(food["description"])
             results.append({
+                "fdc_id": fdc_id,
                 "name": food["description"],
+                "state": state,
+                "state_terms": state_terms,
                 "calories_per_100g": calories,
                 "macros_per_100g": macros,
             })
@@ -408,8 +471,12 @@ class USDALocalResolver:
         )
         results = []
         for row in cursor.fetchall():
+            state, state_terms = _parse_food_state(row["description"])
             results.append({
+                "fdc_id": row["fdc_id"],
                 "name": row["description"],
+                "state": state,
+                "state_terms": state_terms,
                 "calories_per_100g": row["energy"],
                 "macros_per_100g": {
                     "protein": row["protein"],
@@ -1374,6 +1441,8 @@ class MFPAdapter:
         non_english_misses: list[str] = []
         # 通过合理性闸门失败、但仍被写入的条目（营养数据自相矛盾）
         suspect_items: list[str] = []
+        # USDA 命中条目的生熟口径提示（只提示，不换算）
+        usda_state_hints: list[str] = []
         # 同餐次重名提示：历史基线零额外请求；本批内部另用最终解析名去重。
         same_meal_before: set[str] = set()
         same_meal_duplicates: list[str] = []
@@ -1398,6 +1467,8 @@ class MFPAdapter:
             # 提取组合/套餐声明值（用户手写定稿）
             declared = raw_item.pop("_from_combo", None)
             declared_name = raw_item["name"]
+            # USDA 命中信息：只在数值真正被采用时报告
+            usda_match: dict[str, Any] | None = None
 
             # Level 1: 本地配置 (supplements_config.yaml) — 始终执行，优先级最高
             item = self._apply_config_safeguard(raw_item)
@@ -1439,6 +1510,7 @@ class MFPAdapter:
                         ratio = float(item.get("serving_ratio", 1.0))
                         item["calories"] = round(top["calories_per_100g"] * ratio, 1)
                         item["macros"] = {k: round(v * ratio, 1) for k, v in top["macros_per_100g"].items()}
+                        usda_match = {"name": top["name"], "state": top.get("state") or "unknown"}
                         logger.info("Level 2 | USDA 匹配成功: {} ({} kcal)", top["name"], item["calories"])
                 except Exception as e:
                     logger.warning("Level 2 | USDA 搜索异常: {}", e)
@@ -1463,6 +1535,7 @@ class MFPAdapter:
                         )
                         item["calories"] = None
                         item["macros"] = {}
+                        usda_match = None
                     else:
                         logger.warning(
                             'Level 2.5 | ⚠️ 营养数据自相矛盾，请核对: "{}" — {}',
@@ -1534,21 +1607,52 @@ class MFPAdapter:
                 if diary_snapshot is not None:
                     diary_snapshot.append((meal_name, item["name"]))
                 written_items.append(item)
-                results.append({"name": item["name"], "calories": item["calories"], "unmatched": item.get("_unmatched", False), "status": "ok"})
+                entry: dict[str, Any] = {
+                    "name": item["name"],
+                    "calories": item["calories"],
+                    "unmatched": item.get("_unmatched", False),
+                    "status": "ok",
+                }
+                if usda_match:
+                    entry["usda_match"] = usda_match
+                    if usda_match["state"] in ("raw", "cooked"):
+                        state_label = "熟重" if usda_match["state"] == "cooked" else "生重"
+                        usda_state_hints.append(
+                            f'「{item["name"]}」命中 "{usda_match["name"]}"（{state_label} {usda_match["state"]}）'
+                        )
+                results.append(entry)
                 logger.info('成功录入: "{name}" ({cal} kcal)', name=item["name"], cal=item["calories"])
             except requests.exceptions.HTTPError as he:
                 err_detail = he.response.text if hasattr(he, 'response') and he.response is not None else str(he)
                 logger.error('API 拒绝了 "{name}" 的请求: {error}', name=item["name"], error=err_detail)
-                results.append({"name": item["name"], "calories": item["calories"], "unmatched": item.get("_unmatched", False), "status": "error", "error": err_detail})
+                entry = {
+                    "name": item["name"],
+                    "calories": item["calories"],
+                    "unmatched": item.get("_unmatched", False),
+                    "status": "error",
+                    "error": err_detail,
+                }
+                if usda_match:
+                    entry["usda_match"] = usda_match
+                results.append(entry)
             except Exception as e:
                 logger.error('录入 "{name}" 失败: {error}', name=item["name"], error=e)
-                results.append({"name": item["name"], "calories": item["calories"], "unmatched": item.get("_unmatched", False), "status": "error", "error": str(e)})
+                entry = {
+                    "name": item["name"],
+                    "calories": item["calories"],
+                    "unmatched": item.get("_unmatched", False),
+                    "status": "error",
+                    "error": str(e),
+                }
+                if usda_match:
+                    entry["usda_match"] = usda_match
+                results.append(entry)
 
         # --- 本地高保真日志记录：只记真正写进 MFP 的条目，失败项不能污染趋势 ---
         self._log_to_local_journal(date_str, meal_name, written_items)
 
         unmatched = [r["name"] for r in results if r.get("unmatched")]
-        result = {"status": "ok", "count": len(results)}
+        result = {"status": "ok", "count": len(results), "results": results}
         warnings: list[str] = []
         if unmatched:
             warnings.append(f'⚠️ 以下食物未匹配到营养数据，以 0 kcal 录入: {", ".join(unmatched)}')
@@ -1565,6 +1669,11 @@ class MFPAdapter:
                 f'已照写但请核对: {"; ".join(suspect_items)}。'
                 f'修正办法：用 delete_entry 删掉后按实测值重录，'
                 f'或把该食物加到 supplements_config.yaml 作为配置锚点。'
+            )
+        if usda_state_hints:
+            warnings.append(
+                "⚠️ USDA 口径提示: " + "；".join(usda_state_hints)
+                + "。生熟混算误差大，请核对；生重/熟重请按对应条目重录或自行换算。"
             )
         if same_meal_duplicates:
             label = _DISPLAY_LABEL.get(meal_name, meal_name)
@@ -2724,6 +2833,14 @@ def record_nutrition(date: str, meal_type: str, items: list[Any]) -> str:
     MFP 里保存的自定义套餐会被自动识别：如果某条输入就是套餐名（或包含套餐名），
     该条会改走 record_meal 按套餐自带数值写入，而不是当普通食物查配置/USDA。
     带真实规格的输入（如 "250ml 牛奶"）不参与识别——那是在称重，不是引用套餐。
+
+    ## Return payload
+    The JSON reply contains per-item `results` with `name`, `calories`,
+    `unmatched` and `status`. When the value came from USDA, the entry also
+    carries `usda_match: {"name": <USDA entry>, "state": "raw|cooked|processed|unknown"}`.
+    raw/cooked matches add a warning: mixing raw and cooked weights skews
+    calories by roughly 30%, so check the basis before trusting the number.
+    返回的 results 逐条列出写入结果；USDA 命中时附 usda_match 与生熟状态。
 
     Args:
         date (str): Date in YYYY-MM-DD format. | 日期 (YYYY-MM-DD)。
@@ -4044,6 +4161,10 @@ def lookup_food_nutrition(query: str) -> str:
     Common conversions before determining actual_grams:
       1 oz = 28.35g | 1 cup ≈ 240g (liquid) | 1 tbsp ≈ 15g | 1 tsp ≈ 5g
 
+    返回值包含 ``matched_query``（实际 FTS 检索词）与每条结果的 ``state``
+    （raw/cooked/processed/unknown）及 ``state_terms``；生熟口径不同时数值差异很大，
+    按生重或熟重使用时请先核对。
+
     Args:
         query (str): Food name in English ONLY (e.g., "chicken breast", "brown rice").
                      NEVER pass Chinese or other non-English characters here.
@@ -4051,10 +4172,10 @@ def lookup_food_nutrition(query: str) -> str:
     """
     try:
         mfp = get_adapter()
-        results = mfp.usda.search(query, page_size=3)
-        if not results:
+        meta = mfp.usda.search_with_meta(query, page_size=3)
+        if not meta["results"]:
             return f"未找到 '{query}' 的 USDA 数据。请尝试更通用的英文名称。"
-        return f"USDA 查询结果 (每 100g): {json.dumps(results, indent=2, ensure_ascii=False)}"
+        return f"USDA 查询结果 (每 100g): {json.dumps(meta, indent=2, ensure_ascii=False)}"
     except Exception as exc:
         return f"USDA 查询失败: {exc}"
 

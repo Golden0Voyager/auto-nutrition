@@ -956,3 +956,87 @@ class TestFoodCacheZeroCalorieMismatch:
 
         assert second["cached"] is True
         assert adapter.session.post.call_count == 1
+
+
+class TestUSDAStateReporting:
+    def test_usda_match_reported_with_state_hint(self, adapter):
+        mock_create_food(adapter)
+        mock_post_diary(adapter)
+        adapter.usda.search.return_value = [{
+            "name": "Chicken, breast, meat only, cooked, roasted",
+            "state": "cooked",
+            "state_terms": ["cooked", "roasted"],
+            "calories_per_100g": 165.0,
+            "macros_per_100g": {"protein": 31.0, "fat": 3.6},
+        }]
+
+        result = adapter.record_nutrition("2026-01-01", "lunch", [{"name": "鸡胸肉"}])
+
+        assert result["results"][0]["usda_match"] == {
+            "name": "Chicken, breast, meat only, cooked, roasted",
+            "state": "cooked",
+        }
+        assert any("生熟" in w for w in result.get("warnings", []))
+
+    def test_missing_state_is_unknown_and_silent(self, adapter):
+        mock_create_food(adapter)
+        mock_post_diary(adapter)
+        adapter.usda.search.return_value = [{
+            "name": "Apple",
+            "calories_per_100g": 52.0,
+            "macros_per_100g": {"protein": 0.3, "carbs": 13.8, "fat": 0.2},
+        }]
+
+        result = adapter.record_nutrition("2026-01-01", "snack", [{"name": "Custom Unique Food XYZ"}])
+
+        assert result["results"][0]["usda_match"]["state"] == "unknown"
+        assert not any("生熟" in w for w in result.get("warnings", []))
+        assert not any("自相矛盾" in w for w in result.get("warnings", []))
+
+    def test_none_state_is_normalized_to_unknown(self, adapter):
+        mock_create_food(adapter)
+        mock_post_diary(adapter)
+        adapter.usda.search.return_value = [{
+            "name": "Apple",
+            "state": None,
+            "calories_per_100g": 52.0,
+            "macros_per_100g": {"protein": 0.3, "carbs": 13.8, "fat": 0.2},
+        }]
+
+        result = adapter.record_nutrition("2026-01-01", "snack", [{"name": "Custom Unique Food XYZ"}])
+
+        assert result["results"][0]["usda_match"]["state"] == "unknown"
+        assert not any("生熟" in w for w in result.get("warnings", []))
+
+    def test_error_entry_keeps_usda_match(self, adapter):
+        adapter._create_custom_food = MagicMock(side_effect=Exception("boom"))
+        adapter.usda.search.return_value = [{
+            "name": "Chicken, breast, meat only, cooked, roasted",
+            "state": "cooked",
+            "calories_per_100g": 165.0,
+            "macros_per_100g": {"protein": 31.0, "fat": 3.6},
+        }]
+
+        result = adapter.record_nutrition("2026-01-01", "lunch", [{"name": "鸡胸肉"}])
+
+        assert result["results"][0]["status"] == "error"
+        assert result["results"][0]["usda_match"]["state"] == "cooked"
+        assert not any("生熟" in w for w in result.get("warnings", []))
+
+    def test_rejected_usda_match_is_not_reported(self, adapter):
+        mock_create_food(adapter)
+        mock_post_diary(adapter)
+        adapter.usda.search.return_value = [{
+            "name": "Chicken drumstick, weird entry",
+            "state": "cooked",
+            "calories_per_100g": 440.0,
+            "macros_per_100g": {"protein": 10.0, "carbs": 1.0, "fat": 44.0},
+        }]
+
+        result = adapter.record_nutrition(
+            "2026-01-01", "dinner",
+            [{"name": "小鸡腿 1个", "calories": 110, "macros": {"protein": 10, "carbs": 3, "fat": 6.5}}],
+        )
+
+        assert "usda_match" not in result["results"][0]
+        assert not any("生熟" in w for w in result.get("warnings", []))
