@@ -1441,6 +1441,8 @@ class MFPAdapter:
         non_english_misses: list[str] = []
         # 通过合理性闸门失败、但仍被写入的条目（营养数据自相矛盾）
         suspect_items: list[str] = []
+        # USDA 命中条目的生熟口径提示（只提示，不换算）
+        usda_state_hints: list[str] = []
         # 同餐次重名提示：历史基线零额外请求；本批内部另用最终解析名去重。
         same_meal_before: set[str] = set()
         same_meal_duplicates: list[str] = []
@@ -1465,6 +1467,8 @@ class MFPAdapter:
             # 提取组合/套餐声明值（用户手写定稿）
             declared = raw_item.pop("_from_combo", None)
             declared_name = raw_item["name"]
+            # USDA 命中信息：只在数值真正被采用时报告
+            usda_match: dict[str, Any] | None = None
 
             # Level 1: 本地配置 (supplements_config.yaml) — 始终执行，优先级最高
             item = self._apply_config_safeguard(raw_item)
@@ -1506,6 +1510,7 @@ class MFPAdapter:
                         ratio = float(item.get("serving_ratio", 1.0))
                         item["calories"] = round(top["calories_per_100g"] * ratio, 1)
                         item["macros"] = {k: round(v * ratio, 1) for k, v in top["macros_per_100g"].items()}
+                        usda_match = {"name": top["name"], "state": top.get("state", "unknown")}
                         logger.info("Level 2 | USDA 匹配成功: {} ({} kcal)", top["name"], item["calories"])
                 except Exception as e:
                     logger.warning("Level 2 | USDA 搜索异常: {}", e)
@@ -1530,6 +1535,7 @@ class MFPAdapter:
                         )
                         item["calories"] = None
                         item["macros"] = {}
+                        usda_match = None
                     else:
                         logger.warning(
                             'Level 2.5 | ⚠️ 营养数据自相矛盾，请核对: "{}" — {}',
@@ -1601,21 +1607,52 @@ class MFPAdapter:
                 if diary_snapshot is not None:
                     diary_snapshot.append((meal_name, item["name"]))
                 written_items.append(item)
-                results.append({"name": item["name"], "calories": item["calories"], "unmatched": item.get("_unmatched", False), "status": "ok"})
+                entry: dict[str, Any] = {
+                    "name": item["name"],
+                    "calories": item["calories"],
+                    "unmatched": item.get("_unmatched", False),
+                    "status": "ok",
+                }
+                if usda_match:
+                    entry["usda_match"] = usda_match
+                    if usda_match["state"] in ("raw", "cooked"):
+                        state_label = "熟重" if usda_match["state"] == "cooked" else "生重"
+                        usda_state_hints.append(
+                            f'「{item["name"]}」命中 "{usda_match["name"]}"（{state_label} {usda_match["state"]}）'
+                        )
+                results.append(entry)
                 logger.info('成功录入: "{name}" ({cal} kcal)', name=item["name"], cal=item["calories"])
             except requests.exceptions.HTTPError as he:
                 err_detail = he.response.text if hasattr(he, 'response') and he.response is not None else str(he)
                 logger.error('API 拒绝了 "{name}" 的请求: {error}', name=item["name"], error=err_detail)
-                results.append({"name": item["name"], "calories": item["calories"], "unmatched": item.get("_unmatched", False), "status": "error", "error": err_detail})
+                entry = {
+                    "name": item["name"],
+                    "calories": item["calories"],
+                    "unmatched": item.get("_unmatched", False),
+                    "status": "error",
+                    "error": err_detail,
+                }
+                if usda_match:
+                    entry["usda_match"] = usda_match
+                results.append(entry)
             except Exception as e:
                 logger.error('录入 "{name}" 失败: {error}', name=item["name"], error=e)
-                results.append({"name": item["name"], "calories": item["calories"], "unmatched": item.get("_unmatched", False), "status": "error", "error": str(e)})
+                entry = {
+                    "name": item["name"],
+                    "calories": item["calories"],
+                    "unmatched": item.get("_unmatched", False),
+                    "status": "error",
+                    "error": str(e),
+                }
+                if usda_match:
+                    entry["usda_match"] = usda_match
+                results.append(entry)
 
         # --- 本地高保真日志记录：只记真正写进 MFP 的条目，失败项不能污染趋势 ---
         self._log_to_local_journal(date_str, meal_name, written_items)
 
         unmatched = [r["name"] for r in results if r.get("unmatched")]
-        result = {"status": "ok", "count": len(results)}
+        result = {"status": "ok", "count": len(results), "results": results}
         warnings: list[str] = []
         if unmatched:
             warnings.append(f'⚠️ 以下食物未匹配到营养数据，以 0 kcal 录入: {", ".join(unmatched)}')
@@ -1632,6 +1669,11 @@ class MFPAdapter:
                 f'已照写但请核对: {"; ".join(suspect_items)}。'
                 f'修正办法：用 delete_entry 删掉后按实测值重录，'
                 f'或把该食物加到 supplements_config.yaml 作为配置锚点。'
+            )
+        if usda_state_hints:
+            warnings.append(
+                "⚠️ USDA 口径提示: " + "；".join(usda_state_hints)
+                + "。生熟混算误差大，请核对；生重/熟重请按对应条目重录或自行换算。"
             )
         if same_meal_duplicates:
             label = _DISPLAY_LABEL.get(meal_name, meal_name)
