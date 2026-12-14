@@ -145,6 +145,43 @@ def _translate_food_query(query: str) -> tuple[str, bool]:
     return translated, hit
 
 
+# USDA 描述里的生熟/加工状态词。独立词匹配，避免 "raw" 命中 "strawberries"。
+_STATE_TERMS: dict[str, tuple[str, ...]] = {
+    "cooked": (
+        "cooked", "roasted", "boiled", "steamed", "grilled", "broiled", "baked",
+        "fried", "braised", "stewed", "simmered", "sauteed", "sautéed",
+    ),
+    "raw": ("raw", "uncooked", "fresh"),
+    "processed": (
+        "canned", "frozen", "dried", "dehydrated", "powder", "flour",
+        "pasteurized", "smoked", "cured", "pickled",
+    ),
+}
+
+
+def _parse_food_state(description: str) -> tuple[str, list[str]]:
+    """从 USDA 食物描述中解析生熟状态。
+
+    返回 ``(state, terms)``：state 为 raw/cooked/processed/unknown；
+    terms 为描述里实际命中的词（按出现顺序），用于向用户展示判定依据。
+    优先级 cooked > raw > processed，避免 ``frozen, cooked`` 被判成 processed。
+    """
+    desc_lower = description.lower()
+    matches: list[tuple[int, str, str]] = []
+    for state, terms in _STATE_TERMS.items():
+        for term in terms:
+            m = re.search(rf"(?<![a-z]){re.escape(term)}(?![a-z])", desc_lower)
+            if m:
+                matches.append((m.start(), state, term))
+    matches.sort()
+    hit_terms = [term for _, _, term in matches]
+    hit_states = {state for _, state, _ in matches}
+    for state in ("cooked", "raw", "processed"):
+        if state in hit_states:
+            return state, hit_terms
+    return "unknown", hit_terms
+
+
 class USDALocalResolver:
     """Local USDA database query engine with full nutrient support.
 
