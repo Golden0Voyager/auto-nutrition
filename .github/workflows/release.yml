@@ -41,11 +41,13 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      # checkout 必须在 download-artifact 之前：checkout 默认会 git clean 工作区，
+      # 后跑会把刚下载的 dist/ 删掉（v1.3.1 首次发布实际踩到）。
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           name: dist
           path: dist
-      - uses: actions/checkout@v5
       - run: python3 scripts/smoke_wheel_install.py --dist dist
 
   publish-pypi:
