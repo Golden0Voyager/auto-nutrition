@@ -1,173 +1,256 @@
-# 🍎 Auto_Nutrition MCP Server
+# 🍎 Auto Nutrition MCP
 
 <!-- mcp-name: io.github.Golden0Voyager/auto-nutrition -->
-> **AI-Powered Nutrition & Performance Hub for High-Performance Athletes.**
 
-`Auto_Nutrition` 是一套基于 **Model Context Protocol (MCP)** 的智能营养分析与运动中枢。它不仅是 MyFitnessPal 的“语音助手”，更是您的“专业营养记录官”。通过大语言模型的高效理解力，它让记录从繁琐的“搜、点、输、存”缩短为一句话、一张图、甚至一个念头。
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![PyPI version](https://badge.fury.io/py/auto-nutrition-mcp.svg)](https://pypi.org/project/auto-nutrition-mcp/)
+[![Glama score](https://glama.ai/mcp/servers/Golden0Voyager/auto-nutrition/badges/score.svg)](https://glama.ai/mcp/servers/Golden0Voyager/auto-nutrition)
 
----
+*Read this in other languages: [English](README.md), [简体中文](README.zh-CN.md).*
 
-## ✨ 为什么选择它？ (The Experience)
+An AI-powered nutrition and performance hub built on the **Model Context Protocol (MCP)**.
+It turns "I had 200g of chicken breast and a banana" into structured MyFitnessPal entries,
+and answers micronutrient questions against a local USDA FoodData Central database.
 
-### 🌿 极致优雅的记录逻辑
-**过去**：打开 App -> 点击 "+" -> 搜索 -> 筛选 -> 输入分量 -> 保存。(耗时 30秒)
-**现在**：对着 Siri/Claude 说句：“**午饭吃了两百克鸡胸肉和一根香蕉。**” (耗时 2秒)
-*   **智能拆解**：自动提取重量、热量及微量元素（钠、钾、钙等）。
-*   **锚点校准**：通过本地 `supplements_config.yaml` 锁定常驻补剂数据，杜绝 AI 幻觉。
-*   **三级解析**：本地配置 → 本地 USDA 库（7.6 万条） → AI 估值 → 兜底告警。
+It is a recording assistant, not a replacement for your judgement: every number comes with
+its source (local config → USDA → AI estimate → explicit zero warning), so you can see why
+an entry is what it is.
 
-### 🏃 专业跑者的“马拉松模式”
-针对马拉松运动员 (Marathon Training) 深度定制：
-*   **运动同步**：支持同步心率、配速、热量消耗。
-*   **营养监控**：实时分析“钠钾平衡”防止水肿，追踪蛋白质确保肌肉修复。
-*   **缺口补位**：问一句：“**今天跑了20k，晚餐还差多少蛋白质达标？**” AI 结合当日数据给出策略。
+## ✨ Why Auto Nutrition?
 
-### 🪄 主动式补剂管家
-*   **时间感知**：记录晚餐后，AI 会主动询问：“**晚餐已录入。需要顺便记录您的‘晚间补剂’包吗？**”
-*   **容错自由**：不小心录错了？直接说：“**撤回刚才的记录**” 或者 “**删掉今天的晚餐**”。
+- **Natural-language recording.** One sentence becomes one or more MFP entries, with
+  weights, macros and micronutrients parsed from the text.
+- **Three-level resolution with a visible fallback chain.** Local config anchors →
+  local USDA database → AI estimate → zero with a warning. Nothing is silently guessed.
+- **Anchored supplements.** `supplements_config.yaml` pins your supplement and common-food
+  values, so the model cannot hallucinate them.
+- **A runner's toolkit.** Sodium/potassium balance, protein tracking, 30-day trends and a
+  daily budget summary aimed at endurance athletes.
+- **Self-healing sessions.** When the MFP session expires, the built-in cookie wizard gets
+  you back online without editing code.
+- **Local-first data.** Your journal, food cache and USDA database stay on your machine.
 
----
+## 🔥 Feature Matrix
 
-## 🔥 功能矩阵 (Feature Matrix)
-
-| 功能 | 交互示例 | 价值 |
+| Feature | Example | Value |
 | :--- | :--- | :--- |
-| **精准识食** | “刚才吃了两个肉包子，一碗粥” | 自动换算常见地域食物及分量 |
-| **运动打卡** | “跑了 10 公里，配速 5:30” | 自动计算有氧时长与热量消耗 |
-| **趋势洞察** | “帮我分析下最近一月的营养趋势” | 抓取 7 天以上数据，监控钠/蛋白偏离度 |
-| **点餐补位** | “蛋白还差 40g，推荐个补位晚餐” | 检索本地高频食物库，给出最优配比建议 |
-| **底层自愈** | “登录过期了，重置一下” | **内置 Cookie 导入向导**，无需手写代码 |
+| **Food recognition** | "two steamed buns and a bowl of congee" | Converts regional foods and portions automatically |
+| **Exercise logging** | "ran 10 km at 5:30 pace" | Derives cardio duration and calories |
+| **Trend insight** | "analyze my last month of nutrition" | Pulls 7+ days of data, tracks sodium/protein deviation |
+| **Meal planning** | "40g protein short, suggest a dinner" | Searches your frequent-food library for the best fit |
+| **Self-healing** | "my login expired, reset it" | Built-in cookie import wizard, no code editing |
 
----
+## 🧰 MCP Tools (23)
 
-## 🧰 工具清单 (MCP Tools)
-
-| 工具 | 用途 |
+| Tool | Purpose |
 | :--- | :--- |
-| `record_nutrition` | 录入食物/补剂到指定日期与餐次（支持字符串或结构化对象）；返回逐条 results，USDA 命中时带 usda_match 生熟状态 |
-| `record_daily_supplements` | 一键记完全天补剂：按餐次拆成早餐/晚餐/加餐写入，同餐同名自动跳过；支持 `skip`/`dry_run`/`segments` |
-| `record_meal` | 把 MFP 自定义套餐（My Meals）整体写入某一餐；传 meal_id 或套餐名（支持模糊匹配，歧义时返回候选） |
-| `list_my_meals` | 列出 MFP 账号里的自定义套餐（meal_id / 食物数 / 总热量） |
-| `get_daily_summary` | 当日预算总结：热量/蛋白/碳水/脂肪缺口 + 钠/糖/饮水/运动/步数 |
-| `get_diary_entries` | 当日逐条饮食明细（食物+份量、热量、宏量、条目 ID），按餐次分组并给小计 |
-| `get_goals` | 查询当日营养目标（热量/蛋白/碳水/脂肪/钠/糖）及数据来源 |
-| `health_check` | 一键体检：会话、配置、USDA、目标、饮水读取 |
-| `get_nutrition_trends` | 最近 N 天（≤30）趋势，含本地高保真微量元素 |
-| `delete_entry` | 按条目 ID 或食物名精确删除单条记录，并同步本地日志 |
-| `delete_last_entry` | 撤回最近 N 条（`count` 精确）或整餐删除（`all_in_meal`） |
-| `record_exercise` | 记录有氧/力量训练（按名称或 `exercise_id` 解析动作，热量缺失时按 MET×体重 估算） |
-| `search_exercise` | 检索 MFP 运动库，返回动作名 + `exercise_id`（区分不同配速/器械） |
-| `delete_exercise` | 按 `entry_id` 或名称删除已记录的运动 |
-| `record_measurement` | 记录体重 (kg) 或饮水 (ml)；同日体重会自动覆盖旧值 |
-| `delete_measurement` | 删除某日体重，或清空某日饮水（`record_measurement` 的对称操作） |
-| `update_entry` | 用新食物替换已有条目（删旧 + 重写，餐次默认沿用） |
-| `delete_meal_group` | 整组撤销 `record_meal` 写入的套餐（按 group_id 或套餐名；无参数先列组） |
-| `lookup_food_nutrition` | 查询本地 USDA 库的营养成分 |
-| `get_food_config` | 查看补剂与常驻食物配置 |
-| `import_cookies` | 导入浏览器导出的 Cookie JSON，即时恢复会话 |
-| `get_cookie_guide` | 手动导出 Cookie 的分步教程（绕过验证码） |
-| `get_current_time` | 当前时间 + 建议餐次（服务端计算，消除推断延迟） |
+| `record_nutrition` | Record foods/supplements to a date and meal (string or structured object). Returns per-item `results` with `usda_match` when USDA supplied the values. |
+| `record_daily_supplements` | Write the whole day's supplement stacks per meal segment; skips duplicates already logged for the same meal; supports `skip` / `dry_run` / `segments`. |
+| `record_meal` | Write a saved MyFitnessPal meal (My Meals) as one group; accepts `meal_id` or a fuzzy meal name. |
+| `list_my_meals` | List saved MFP meals (`meal_id` / food count / total calories). |
+| `get_daily_summary` | Daily budget summary: remaining calories/protein/carbs/fat plus sodium, sugar, water, exercise and steps. |
+| `get_diary_entries` | Per-entry diary for a day (food + serving, calories, macros, entry IDs), grouped by meal with subtotals. |
+| `get_goals` | Current nutrition goals (calories/protein/carbs/fat/sodium/sugar) and where they came from. |
+| `health_check` | One-shot diagnostic: session, config, USDA database, goals, water endpoint. |
+| `get_nutrition_trends` | Trends for the last N days (≤30), including high-fidelity local micronutrients. |
+| `delete_entry` | Delete one entry by ID or exact food name; keeps the local journal in sync. |
+| `delete_last_entry` | Undo the most recent N entries (`count`) or a whole meal (`all_in_meal`). |
+| `record_exercise` | Log cardio/strength training by name or `exercise_id`; estimates calories from MET × weight when missing. |
+| `search_exercise` | Search the MFP exercise library; returns name + `exercise_id` (distinguishes pace/equipment variants). |
+| `delete_exercise` | Delete a logged exercise by `entry_id` or name. |
+| `record_measurement` | Record weight (kg) or water (ml); same-day weight overwrites the old value. |
+| `delete_measurement` | Delete a day's weight or clear a day's water (the symmetric counterpart). |
+| `update_entry` | Replace an existing entry with a new food (delete + rewrite; meal type is kept). |
+| `delete_meal_group` | Undo a group written by `record_meal`, by `group_id` or meal name. |
+| `lookup_food_nutrition` | Query the local USDA database; returns `matched_query`, translation and per-result `state` (raw/cooked/processed/unknown). |
+| `get_food_config` | Show supplement and common-food configuration. |
+| `import_cookies` | Import browser-exported cookie JSON to restore the session immediately. |
+| `get_cookie_guide` | Step-by-step guide for exporting cookies manually (works around CAPTCHA). |
+| `get_current_time` | Current time + suggested meal type, computed server-side. |
 
----
+## 🛠️ Quickstart
 
-## 🛠️ 快速起步
+### 1. Install
 
-1.  **安装环境**：推荐使用 [uv](https://astral.sh/uv) 管理。
-2.  **配置凭据**：复制 `.env.example` 为 `.env`，填入 `MFP_USERNAME` / `MFP_PASSWORD`；
-    若被 Cloudflare 验证码拦截，改在根目录放入浏览器导出的 `cookies.json`（可调用 `get_cookie_guide` 获取教程，再用 `import_cookies` 导入）。
-3.  **自定义补剂**：修改 `supplements_config.yaml` 打造您的个人营养包。
-4.  **挂载 Claude**：见下节。
+Installing the command is the safer default: it starts instantly and GUI clients can find it.
 
-### 挂载到 Claude Desktop
+```bash
+uv tool install auto-nutrition-mcp
+which auto-nutrition-mcp     # → ~/.local/bin/auto-nutrition-mcp
+```
 
-**Step 1. 打开配置文件**
+<details>
+<summary>Alternative: run via <code>uvx</code> without installing</summary>
 
-macOS：`~/Library/Application Support/Claude/claude_desktop_config.json`
-Windows：`%APPDATA%\Claude\claude_desktop_config.json`
+```bash
+uvx --from auto-nutrition-mcp auto-nutrition-mcp
+```
 
-**Step 2. 在 `mcpServers` 下添加节点**
+Fine for terminal clients. GUI clients usually need the absolute path instead, because
+they do not inherit your shell `PATH`.
+</details>
 
-远端挂载（免本地克隆）：
+### 2. Configure credentials
+
+The server authenticates with MyFitnessPal session cookies:
+
+1. Export cookies from your logged-in browser, or call `get_cookie_guide` for a walkthrough.
+2. Put the exported file at `cookies.json` in the working directory (or next to
+   `mfp_adapter.py`), or call `import_cookies` with the JSON string.
+
+> A `.env` file is also loaded at startup. `.env.example` lists `MFP_USERNAME`,
+> `MFP_PASSWORD`, `MFP_COOKIES` and `USDA_API_KEY`, but the current code path authenticates
+> from `cookies.json`; cookie import is the reliable option when Cloudflare blocks
+> scripted login.
+
+### 3. Customize your supplements
+
+Edit `supplements_config.yaml` to describe your supplement packs, common foods, regional
+foods, routines and meal combos. Values there are treated as user-calibrated and win over
+USDA lookups. Always give each entry aliases for the names you actually say.
+
+### 4. Configure your AI assistant
+
+#### Claude Desktop
+
+Add this to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) or
+`%APPDATA%\Claude\claude_desktop_config.json` (Windows):
 
 ```json
 {
   "mcpServers": {
     "auto-nutrition": {
-      "command": "uvx",
-      "args": [
-        "--from", "git+https://github.com/Golden0Voyager/auto-nutrition.git",
-        "auto-nutrition-mcp"
-      ]
+      "command": "/Users/you/.local/bin/auto-nutrition-mcp",
+      "args": []
     }
   }
 }
 ```
 
-本地开发（推荐，便于改代码）：
+Prefer `uvx`? Use `"command": "uvx"` with
+`"args": ["--from", "auto-nutrition-mcp", "auto-nutrition-mcp"]`.
+
+#### Cursor / Windsurf / Gemini CLI
+
+Use the same `mcpServers` entry and the same `command` / `args` as above.
+
+#### Chatbox / opencode / Other GUI Clients
+
+GUI clients launched from Finder do not inherit your shell `PATH`; point them at the
+absolute path from step 1.
+
+**Chatbox** (Settings → MCP → Add custom):
 
 ```json
 {
   "mcpServers": {
     "auto-nutrition": {
-      "command": "uv",
-      "args": ["run", "--python", "3.12", "mfp_adapter.py"],
-      "cwd": "/绝对路径/指向/auto-nutrition",
-      "env": {
-        "PYTHONPATH": "/绝对路径/指向/auto-nutrition/"
-      }
+      "command": "/Users/you/.local/bin/auto-nutrition-mcp",
+      "args": []
     }
   }
 }
 ```
 
-📝 *注意：无论使用哪种方式，请确保 `cookies.json` 位于 `cwd` 下，或与 `mfp_adapter.py` 放在一起。*
+**opencode** (`opencode.json`) uses the `mcp` key, requires `type`, and takes `command` as
+an array:
 
-**Step 3. 重启 Claude Desktop**
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "auto-nutrition": {
+      "type": "local",
+      "command": ["/Users/you/.local/bin/auto-nutrition-mcp"],
+      "enabled": true,
+      "timeout": 30000
+    }
+  }
+}
+```
 
-完全退出（Command+Q）并重启。点开 🔨 工具图标，看到 `record_nutrition`、`get_daily_summary`、`get_current_time` 等 23 个工具即连接成功。
+### 5. Restart your client
 
----
+Fully quit and reopen the app (Command+Q on macOS). You should see the 23 tools, including
+`record_nutrition`, `get_daily_summary` and `get_current_time`.
 
-## 👨‍💻 二次开发与测试
+## ⚙️ Configuration
 
-1. 安装 [uv](https://astral.sh/uv)：`curl -LsSf https://astral.sh/uv/install.sh | sh`
-2. 安装依赖：`uv sync --extra test`
-3. 单元测试（451 个用例，覆盖率 99.9%）：
+| File | Purpose |
+| :--- | :--- |
+| `cookies.json` | MyFitnessPal session cookies. Gitignored; never commit it. |
+| `supplements_config.yaml` | Supplement/common-food anchors, routines and meal combos. |
+| `usda_core.db` | Optional local USDA database. Gitignored; build it with the script below. |
+| `nutrition_journal.json` | Local high-fidelity journal, written automatically. Gitignored. |
+| `food_cache.json` | MFP custom-food cache, written automatically. Gitignored. |
+
+### Build the local USDA database (optional)
+
+```bash
+uv run python scripts/usda_ingest.py
+```
+
+Downloads the USDA Foundation + SR Legacy CSVs and builds `usda_core.db`
+(~54 MB, needs network, takes a few minutes). Without it the server still runs; USDA
+lookups are simply skipped and values fall back to local config / AI estimates.
+
+## 👨‍💻 Development & Testing
+
+1. Install [uv](https://astral.sh/uv): `curl -LsSf https://astral.sh/uv/install.sh | sh`
+2. Install dependencies: `uv sync --extra test`
+3. Unit tests (679 cases, 98.55% coverage):
 
    ```bash
    uv run pytest --cov=mfp_adapter --cov-report=term-missing
    ```
 
-4. 真实联通性测试（需有效 Cookie / 账号）：
+4. Live connectivity test (needs valid cookies / account):
 
    ```bash
    uv run pytest tests/test_connection.py -s
    ```
 
-   看到 “✅ 全部测试通过” 即代表本地网络与 Cookie 配置正常。
+5. Lint: `uv run ruff check mfp_adapter.py tests/`
 
-5. 代码检查：`uv run ruff check mfp_adapter.py tests/`
+## 🩺 Troubleshooting
 
-6. （可选）构建本地 USDA 营养库：
+| Symptom | Cause | Fix |
+| :--- | :--- | :--- |
+| `Session Expired` or 401/403 | MFP cookies expired | Call `get_cookie_guide`, then `import_cookies` with a fresh export. |
+| Client cannot spawn the command | GUI app does not inherit shell `PATH` | Use the absolute path from `which auto-nutrition-mcp`. |
+| Chinese food name returns nothing / 0 kcal | USDA FTS5 only indexes English | Query in English (`Chicken breast`), or add the food to `supplements_config.yaml`. |
+| USDA lookup is always empty | `usda_core.db` missing | Run `uv run python scripts/usda_ingest.py`. |
+| Supplement calories are wrong | No config anchor / missing alias | Add the item and its aliases to `supplements_config.yaml`; longest alias wins. |
+| An entry was written at 0 kcal | Nothing matched | Check the warning in the reply, then re-record with an English name or a config anchor. |
 
-   ```bash
-   uv run python scripts/usda_ingest.py
-   ```
+## 📋 Changelog
 
-   下载 USDA Foundation + SR Legacy 原始 CSV 并生成 `usda_core.db`（约 54MB，需联网，几分钟）。
-   该文件不进仓库；不构建也能正常使用，只是 Level 2 的 USDA 精准检索会被跳过，
-   营养值回退到本地配置 / AI 估算。
+Version history lives in GitHub Releases. Recent changes on `main`:
 
-## 🔗 Glama 评分与在线测试
+- `record_nutrition` returns per-item `results` with `usda_match` (entry name + raw/cooked
+  state) and warns when a raw/cooked match may skew calories.
+- `lookup_food_nutrition` returns `matched_query`, the Chinese→English translation and an
+  OR-fallback marker, plus `fdc_id` / `state` / `state_terms` on every result.
+- Daily supplement stacks merged into dinner; `workout_stack` and `include_workout`
+  removed; fish oil raised to 3 caps/day (900 mg EPA+DHA).
+- Added a euro bread portion anchor.
+
+## 🔗 Glama Score & Online Testing
 
 [![Golden0Voyager/auto-nutrition MCP server](https://glama.ai/mcp/servers/Golden0Voyager/auto-nutrition/badges/score.svg)](https://glama.ai/mcp/servers/Golden0Voyager/auto-nutrition)
 
-在 Glama 列表页可以：
+On the Glama listing you can:
 
-- 浏览本服务器提供的工具与质量评分；
-- 通过 [MCP Inspector](https://glama.ai/mcp/inspector) 在线测试工具调用（需要你自己的 MyFitnessPal 会话与本地配置，本项目不内置任何凭据）。
+- browse the server's tools and quality score;
+- test tool calls online with MCP Inspector (bring your own MyFitnessPal session and
+  local configuration; this project ships no credentials).
 
+## 📄 License
+
+MIT. See [LICENSE](LICENSE).
 
 ---
 
-*免责声明：本项目纯属个人自用折腾与自动化探索，与 MyFitnessPal 官方无任何关联。请合理使用 API 频次，避免触发官方风控系统。*
+*Disclaimer: this is a personal automation project, not affiliated with MyFitnessPal.
+Use the API politely and avoid triggering rate limits or anti-bot protections.*
