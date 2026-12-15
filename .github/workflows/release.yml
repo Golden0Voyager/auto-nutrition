@@ -23,6 +23,14 @@ jobs:
           v="${GITHUB_REF_NAME#v}"
           grep -q "^version = \"$v\"" pyproject.toml
           jq -e --arg v "$v" '.version == $v and (.packages[0].version == $v)' server.json
+          # Registry 对 description 有 100 字符上限，且校验发生在不可逆的 PyPI 发布之后
+          jq -e '.description | length <= 100' server.json
+      - name: server.json matches its schema
+        run: |
+          set -euo pipefail
+          uvx --from check-jsonschema==0.40.0 check-jsonschema \
+            --schemafile "$(python3 -c 'import json;print(json.load(open("server.json"))["$schema"])')" \
+            server.json
       - run: uv build
       - uses: actions/upload-artifact@v4
         with:
@@ -99,7 +107,13 @@ jobs:
         with:
           name: dist
           path: dist
-      - run: gh release create "${GITHUB_REF_NAME}" dist/* --verify-tag --generate-notes
+      - run: |
+          set -euo pipefail
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "release ${GITHUB_REF_NAME} already exists; keeping it"
+          else
+            gh release create "${GITHUB_REF_NAME}" dist/* --verify-tag --generate-notes
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
 
