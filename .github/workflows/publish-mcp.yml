@@ -1,9 +1,7 @@
 name: Publish to MCP Registry
 
 on:
-  workflow_dispatch:
-  push:
-    tags: ["v*"] # Triggers on version tags like v1.3.0
+  workflow_dispatch: # 手动兜底；正式发布由 release.yml 在 PyPI 成功后执行
 
 jobs:
   publish:
